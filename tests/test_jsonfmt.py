@@ -1,10 +1,12 @@
-"""Tests for JSON formatting and file replacement."""
+"""Tests for JSON formatting, file replacement, and CLI exit codes."""
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 
-from src.jsonfmt import FormatOptions, JsonFormatError, format_file, format_text
+from src.jsonfmt import FormatOptions, JsonFormatError, format_file, format_text, run
 
 
 class FormatTextTests(unittest.TestCase):
@@ -60,6 +62,30 @@ class FormatFileTests(unittest.TestCase):
         result = format_file(path, FormatOptions(in_place=True, backup=True))
         self.assertFalse(result.changed)
         self.assertFalse(path.with_name("stable.json.bak").exists())
+
+
+class RunTests(unittest.TestCase):
+    def test_check_exit_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "manifest.json"
+            original = '{"b":1,"a":2}'
+            path.write_text(original, encoding="utf-8")
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                code = run([str(path), "--sort", "--in-place", "--check"])
+            self.assertEqual(code, 1)
+            self.assertIn("would reformat", stderr.getvalue())
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+
+    def test_invalid_json_exit_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "broken.json"
+            path.write_text("{", encoding="utf-8")
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                code = run([str(path), "--in-place"])
+            self.assertEqual(code, 2)
+            self.assertIn("invalid JSON", stderr.getvalue())
 
 
 if __name__ == "__main__":
